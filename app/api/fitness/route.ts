@@ -1,6 +1,6 @@
 import { getChatGPTUser } from "../../chatgpt-auth";
 import { exerciseNames } from "../../../lib/program";
-import { put, visible } from "../../../lib/fitness-store";
+import { put, putMany, visible } from "../../../lib/fitness-store";
 
 export const dynamic = "force-dynamic";
 const response = (data: unknown, status = 200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     await put(user.userId,kind,date+"|"+exercise,{exercise,sets:sets.map(({load,reps,rir}) => ({load,reps,rir}))});
   } else if (kind === "snapshot" && Array.isArray(value) && value.length <= 500 && value.every(r => r && day(r.date) &&
     ["recovery","hrv","rhr","sleep","sleepScore","strain"].every(k => r[k] === null || finite(r[k],0,1800)))) {
-    for (const row of value) await put(user.userId,"whoop-export",row.date,row);
+    await putMany(user.userId,"whoop-export",value.map(row=>[row.date,row]));
   } else return response({error:"Check your values and try again."},400);
   return response({ok:true});
 }

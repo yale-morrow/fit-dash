@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { eq, and, sql } from "drizzle-orm";
 import { records } from "../db/schema";
 import { getDb } from "../db";
-import { get, put } from "./fitness-store";
+import { get, put, putMany } from "./fitness-store";
 import { pacificDate } from "./program";
 
 const base = "https://api.prod.whoop.com";
@@ -79,6 +79,7 @@ export async function sync(owner: string) {
       }
     }
     const capturedDates = new Set<string>();
+    const updates: [string,unknown][] = [];
     const ordered = [...cycles].sort((a,b)=>Number(main.has(b.id))-Number(main.has(a.id)));
     for (const c of ordered) {
       const s = main.get(c.id);
@@ -87,12 +88,13 @@ export async function sync(owner: string) {
       if (capturedDates.has(date)) continue;
       capturedDates.add(date);
       const stage = s?.score?.stage_summary;
-      await put(owner,"whoop-live",date,{
+      updates.push([date,{
         date,recovery:r?.recovery_score ?? null,hrv:r?.hrv_rmssd_milli ?? null,rhr:r?.resting_heart_rate ?? null,
         sleep:stage ? Math.round(((stage.total_light_sleep_time_milli??0)+(stage.total_slow_wave_sleep_time_milli??0)+(stage.total_rem_sleep_time_milli??0))/60000) : null,
         sleepScore:s?.score?.sleep_performance_percentage ?? null,strain:c.score?.strain ?? null,workoutStrain:workoutDays.get(date) ?? null,
-      });
+      }]);
     }
+    await putMany(owner,"whoop-live",updates);
     await put(owner,"sync","whoop",{connected:true,last:new Date().toISOString()});
   } finally {
     await getDb().delete(records).where(and(eq(records.owner,owner),eq(records.kind,"token"),eq(records.key,"lease"),eq(records.payload,lock)));
