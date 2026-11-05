@@ -92,20 +92,39 @@ export default function Dashboard() {
   const conn=rows.find(r=>r.kind==="sync")?.data;
   const steps=rows.find(r=>r.kind==="steps" && r.key===today)?.data.value;
   const fmt=(n:number|null|undefined,unit:string)=>n==null?"—":String(Math.round(n*10)/10)+unit;
+  const recoveryScore=typeof recovery?.recovery==="number" ? recovery.recovery : null;
+  const recoveryTone=recoveryScore===null ? "unknown" : recoveryScore<34 ? "low" : recoveryScore<67 ? "moderate" : "high";
+  const dateLabel=new Intl.DateTimeFormat("en-US",{weekday:"short",month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(today+"T12:00:00Z"));
   return <main>
-    <header className="hero"><div><p className="kicker">TRAINING LOG / PERSONAL</p><h1>Fit Dashboard<span>.</span></h1></div><time>{today}</time></header>
+    <header className="hero">
+      <div className="hero-top">
+        <p className="kicker"><span className="brand-mark" aria-hidden="true">FD</span> PERSONAL TRAINING LOG</p>
+        <time dateTime={today}>{dateLabel}</time>
+      </div>
+      <div className="hero-content">
+        <div><h1>Fit Dashboard<span>.</span></h1><p className="hero-caption">Workout plan, recovery, and progress.</p></div>
+        <span className="sync-badge" data-connected={Boolean(conn?.connected)}>{conn?.connected?"WHOOP connected":loaded?"WHOOP disconnected":"Checking WHOOP"}</span>
+      </div>
+    </header>
     {message && <div className="notice" role="status">{message}<button onClick={()=>setMessage("")} aria-label="Dismiss message">×</button></div>}
     <div className="grid">
-      <section className="card workout"><div className="heading"><div><p className="kicker">{date===today?"TODAY’S WORKOUT":"WORKOUT LOG"} · DAY {dayIndex+1}</p><h2>{workout.title}</h2></div><input aria-label="Workout date" type="date" value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></div>
+      <section className="card workout" aria-label="Training"><div className="heading"><div><p className="kicker">{date===today?"TODAY’S WORKOUT":"WORKOUT LOG"}</p><h2>{workout.title}</h2></div><input aria-label="Workout date" type="date" value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></div>
+        <div className="week" aria-label={"Program day "+(dayIndex+1)+" of 7"}>{["M","T","W","T","F","S","S"].map((day,i)=><span key={i} data-active={i===dayIndex}>{day}</span>)}</div>
         {workout.note && <p className="muted">{workout.note}</p>}
         {date>="2026-11-02" && date<"2026-11-16" && <p className="muted">Ramp week {date<"2026-11-09"?1:2} · Full program targets shown. Log the sets you actually do.</p>}
         {workout.exercises.map(e=><Lift key={date+"|"+e[0]} date={date} definition={e} rows={rows} save={save}/>)}
       </section>
-      <section className="card"><p className="kicker">WHOOP / LAST NIGHT</p><h2>Recovery & sleep</h2>
-        <div className="metrics">{[["Recovery",fmt(recovery?.recovery,"%")],["Sleep",recovery?.sleep==null?"—":Math.floor(recovery.sleep/60)+"h "+(recovery.sleep%60)+"m"],["Sleep score",fmt(recovery?.sleepScore,"%")],["HRV",fmt(recovery?.hrv," ms")],["Resting HR",fmt(recovery?.rhr," bpm")],["Day strain",fmt(recovery?.strain,"")]].map(([label,value])=><div key={label}><strong>{value}</strong><small>{label}</small></div>)}</div>
+      <section className="card recovery-card"><p className="kicker">WHOOP / LAST NIGHT</p><h2>Recovery & sleep</h2>
+        <div className="readiness" data-tone={recoveryTone}>
+          <svg viewBox="0 0 80 80" aria-hidden="true"><circle className="ring-track" cx="40" cy="40" r="34"/><circle className="ring-value" cx="40" cy="40" r="34" pathLength="100" strokeDasharray={Math.max(0,Math.min(100,recoveryScore??0))+" 100"}/></svg>
+          <div><small>Recovery score</small><strong>{fmt(recoveryScore,"%")}</strong></div>
+        </div>
+        <div className="metrics">{[["Sleep",recovery?.sleep==null?"—":Math.floor(recovery.sleep/60)+"h "+(recovery.sleep%60)+"m"],["Sleep score",fmt(recovery?.sleepScore,"%")],["HRV",fmt(recovery?.hrv," ms")],["Resting HR",fmt(recovery?.rhr," bpm")],["Day strain",fmt(recovery?.strain,"")]].map(([label,value])=><div key={label}><strong>{value}</strong><small>{label}</small></div>)}</div>
+        <div className="effort">
         <p className="kicker">EFFORT GUIDANCE</p><h3>{effort}</h3>
         {flags.length>0 && <ul>{flags.map(f=><li key={f}>{f}</li>)}</ul>}
         <p className="muted">Dashboard guidance based on available data. WHOOP’s official Strain Target is in the WHOOP app.</p>
+        </div>
         <details><summary>WHOOP connection & import</summary>
           <p className="muted">{conn?.connected ? "Last synced "+new Date(conn.last).toLocaleString() : configured ? "Ready to authorize." : "Developer credentials needed for live sync."}</p>
           {setupAvailable && !configured && <form className="inline" autoComplete="off" onSubmit={async e=>{
@@ -137,13 +156,13 @@ export default function Dashboard() {
           }}/></label>
         </details>
       </section>
-      <section className="card"><p className="kicker">BODY WEIGHT / LB</p><h2>{last?last.data.value+" lb":"Weight trend"}</h2>
+      <section className="card weight-card"><p className="kicker">BODY WEIGHT / LB</p><h2>{last?last.data.value+" lb":"Weight trend"}</h2>
         {points.length>0 ? <><svg viewBox="0 0 500 120" role="img" aria-label="Weight history in pounds"><polyline fill="none" stroke="currentColor" strokeWidth="3" points={points.map(p=>p.join(",")).join(" ")}/>{points.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="3" fill="currentColor"><title>{weight[i].key} · {vals[i]} lb</title></circle>)}</svg><div className="axis"><span>{weight[0].key}</span><span>{last?.key}</span></div></> : <p className="muted">{loaded?"Log a weigh-in to start the graph.":"Loading…"}</p>}
         <form className="inline" onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;const f=new FormData(form);if(await save({kind:"weight",date:f.get("date"),value:Number(f.get("weight")),notes:f.get("notes")}))form.reset();}}>
           <input aria-label="Weigh-in date" name="date" type="date" key={today} defaultValue={today} required/><input aria-label="Weight in pounds" name="weight" type="number" min="40" max="1000" step=".1" placeholder="Weight (lb)" required/><input aria-label="Weigh-in note" name="notes" placeholder="Note (optional)"/><button>Save weight</button>
         </form>
       </section>
-      <section className="card"><p className="kicker">DAILY MOVEMENT</p><h2>{steps==null?"—":Number(steps).toLocaleString()} steps</h2><p className="muted">Enter today’s Apple Health total.</p>
+      <section className="card steps-card"><p className="kicker">DAILY MOVEMENT</p><h2>{steps==null?"—":Number(steps).toLocaleString()} steps</h2><p className="muted">Enter today’s Apple Health total.</p>
         <form className="inline" onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;const f=new FormData(form);if(await save({kind:"steps",date:today,value:Number(f.get("steps"))}))form.reset();}}>
           <input aria-label="Today’s steps" name="steps" type="number" min="0" max="200000" step="1" required placeholder="Steps"/><button>Save steps</button>
         </form>
