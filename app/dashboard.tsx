@@ -4,11 +4,16 @@ import { pacificDate, program } from "../lib/program";
 type SetLog = {load:number;reps:number;rir:number|null};
 type Row = {kind:string;key:string;data:Record<string,any>};
 type Fields = {load:string;reps:string;rir:string};
+const weekdays = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+const shiftDate=(date:string,days:number)=>new Date(Date.parse(date+"T12:00:00Z")+days*86400000).toISOString().slice(0,10);
 
 function Lift({date,definition,rows,save}: {date:string;definition:[string,number,string,string];rows:Row[];save:(data:object)=>Promise<boolean>}) {
   const [options,count,range,target] = definition;
   const variants = options.split("|");
-  const [exercise,choose] = useState(variants[0]);
+  const [choice,choose] = useState<string|null>(null);
+  const [saving,setSaving] = useState(false);
+  const [feedback,setFeedback] = useState("");
+  const exercise = choice ?? variants.find(name=>rows.some(r=>r.kind==="lift" && r.key===date+"|"+name)) ?? variants[0];
   const existing = rows.find(r=>r.kind==="lift" && r.key===date+"|"+exercise);
   const previous = rows.filter(r=>r.kind==="lift" && r.data.exercise===exercise && r.key.slice(0,10)<date).sort((a,b)=>b.key.localeCompare(a.key))[0];
   const [draft,setDraft] = useState<Fields[] | null>(null);
@@ -18,15 +23,31 @@ function Lift({date,definition,rows,save}: {date:string;definition:[string,numbe
   }));
   return <details className="lift"><summary><strong>{exercise}</strong><span>{existing ? "Saved · " : ""}{count} × {range} · {target} RIR</span></summary>
     <div className="lift-body">
-      {variants.length>1 && <label>Exercise<select value={exercise} onChange={e=>{choose(e.target.value);setDraft(null);}}>{variants.map(v=><option key={v}>{v}</option>)}</select></label>}
+      {variants.length>1 && <label>Exercise<select disabled={saving} value={exercise} onChange={e=>{choose(e.target.value);setDraft(null);setFeedback("");}}>{variants.map(v=><option key={v}>{v}</option>)}</select></label>}
       <p className="muted">{previous ? "Last "+previous.key.slice(0,10)+" · "+(previous.data.sets as SetLog[]).map(s=>s.load+" × "+s.reps+(s.rir===null?"":" @ "+s.rir+" RIR")).join(" / ") : "No sets logged for this exercise yet."}</p>
       <form onSubmit={async e=>{
         e.preventDefault();
+        if (saving) return;
         const filled=sets.filter(s=>s.load!=="" || s.reps!=="" || s.rir!=="");
-        if (await save({date,kind:"lift",exercise,sets:filled.map(s=>({load:s.load===""?null:Number(s.load),reps:s.reps===""?null:Number(s.reps),rir:s.rir===""?null:Number(s.rir)}))})) setDraft(null);
+        if (!filled.length || filled.some(s=>s.load==="" || s.reps==="")) {
+          setFeedback("Enter load and reps for each set you want to save. Use 0 lb for bodyweight.");
+          return;
+        }
+        setSaving(true);
+        try {
+          if (await save({date,kind:"lift",exercise,sets:filled.map(s=>({load:Number(s.load),reps:Number(s.reps),rir:s.rir===""?null:Number(s.rir)}))})) {
+            setDraft(null);
+            setFeedback("Sets saved.");
+          } else setFeedback("Couldn't save these sets. Check your entries and try again.");
+        } finally {setSaving(false);}
       }}>
-        {sets.map((s,i)=><div className="set" key={i}><span>{i+1}</span>{(["load","reps","rir"] as const).map(k=><input key={k} aria-label={k+" set "+(i+1)} type="number" min="0" step={k==="reps"?1:"any"} placeholder={k==="load"?"lb":k==="reps"?"Reps":"RIR"} value={s[k]} onChange={e=>setDraft(sets.map((v,j)=>i===j?{...v,[k]:e.target.value}:v))}/>)}</div>)}
-        <div className="actions"><button>Save sets</button>{previous && <button type="button" className="secondary" onClick={()=>setDraft((previous.data.sets as SetLog[]).map(s=>({load:String(s.load),reps:"",rir:""})))}>Copy last loads</button>}</div>
+        <div className="set set-labels" aria-hidden="true"><span>#</span><span>Load (lb)</span><span>Reps</span><span>RIR</span></div>
+        {sets.map((s,i)=><div className="set" key={i}><span>{i+1}</span>{(["load","reps","rir"] as const).map(k=><input key={k} disabled={saving} aria-label={k+" set "+(i+1)} type="number" inputMode={k==="reps"?"numeric":"decimal"} min={k==="reps"?1:0} max={k==="load"?3000:k==="reps"?200:20} step={k==="reps"?1:"any"} value={s[k]} onChange={e=>{setFeedback("");setDraft(sets.map((v,j)=>i===j?{...v,[k]:e.target.value}:v));}}/>)}</div>)}
+        <div className="actions"><button disabled={saving}>{saving?"Saving…":"Save sets"}</button>
+          <button type="button" className="secondary" disabled={saving||sets.length>=12} onClick={()=>setDraft([...sets,{load:"",reps:"",rir:""}])}>Add set</button>
+          {previous && <button type="button" className="secondary" disabled={saving} onClick={()=>setDraft(sets.map((s,i)=>({...s,load:s.load||String(previous.data.sets[i]?.load??"")})))}>Fill last loads</button>}
+        </div>
+        {feedback && <p className="muted" role="status">{feedback}</p>}
       </form>
     </div>
   </details>;
@@ -73,6 +94,7 @@ export default function Dashboard() {
   const save=(data:object)=>send("/api/fitness",data);
   const dayIndex=(new Date(date+"T12:00:00Z").getUTCDay()+6)%7;
   const workout=program[dayIndex];
+  const loggedCount=workout.exercises.filter(([names])=>names.split("|").some(name=>rows.some(r=>r.kind==="lift" && r.key===date+"|"+name))).length;
   const days=new Map(rows.filter(r=>r.kind==="whoop-export").map(r=>[r.key,r.data]));
   for(const r of rows.filter(r=>r.kind==="whoop-live")) days.set(r.key,r.data);
   const recovery=days.get(today);
@@ -109,9 +131,15 @@ export default function Dashboard() {
     {message && <div className="notice" role="status">{message}<button onClick={()=>setMessage("")} aria-label="Dismiss message">×</button></div>}
     <div className="grid">
       <section className="card workout" aria-label="Training"><div className="heading"><div><p className="kicker">{date===today?"TODAY’S WORKOUT":"WORKOUT LOG"}</p><h2>{workout.title}</h2></div><input aria-label="Workout date" type="date" value={date} onChange={e=>{if(e.target.value)setDate(e.target.value);}}/></div>
-        <div className="week" aria-label={"Program day "+(dayIndex+1)+" of 7"}>{["M","T","W","T","F","S","S"].map((day,i)=><span key={i} data-active={i===dayIndex}>{day}</span>)}</div>
+        <nav className="week" aria-label="Weekly training split">{weekdays.map((day,i)=>{
+          const dayDate=shiftDate(date,i-dayIndex);
+          return <button type="button" key={day} aria-label={day+" · "+program[i].title} aria-pressed={i===dayIndex} aria-current={dayDate===today?"date":undefined} onClick={()=>setDate(dayDate)}>{day.slice(0,3)}</button>;
+        })}</nav>
+        {date!==today && <button type="button" className="secondary today-button" onClick={()=>setDate(today)}>Back to today</button>}
         {workout.note && <p className="muted">{workout.note}</p>}
         {date>="2026-11-02" && date<"2026-11-16" && <p className="muted">Ramp week {date<"2026-11-09"?1:2} · Full program targets shown. Log the sets you actually do.</p>}
+        {workout.exercises.length>0 && <div className="logger-heading"><h3>Log workout</h3><span>{loggedCount} of {workout.exercises.length} exercises logged</span></div>}
+        {workout.exercises.length>0 && <p className="muted">Tap an exercise to enter load, reps, and optional reps in reserve.</p>}
         {workout.exercises.map(e=><Lift key={date+"|"+e[0]} date={date} definition={e} rows={rows} save={save}/>)}
       </section>
       <section className="card recovery-card"><p className="kicker">WHOOP / LAST NIGHT</p><h2>Recovery & sleep</h2>

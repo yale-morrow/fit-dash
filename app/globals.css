@@ -24,8 +24,11 @@ h2{font-size:clamp(1.4rem,3vw,2rem);letter-spacing:-.045em;line-height:1.12}
 .card{border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:clamp(15px,3vw,25px);min-width:0}
 .card .muted{margin:10px 0;font-size:.87rem;line-height:1.5}
 .week{display:flex;gap:6px;margin-top:18px}
-.week span{display:grid;place-items:center;flex:1;max-width:42px;min-width:0;height:34px;border:1px solid var(--line);border-radius:8px;font-size:.79rem;color:var(--muted);font-weight:750}
-.week span[data-active=true]{background:var(--lime);border-color:var(--lime);color:#18210d}
+.week button{flex:1;min-width:0;min-height:44px;padding:4px 0;border:1px solid var(--line);border-radius:8px;background:#111418;color:var(--muted);font-size:.75rem}
+.week button[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:#18210d}
+.today-button{margin-top:8px}
+.logger-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:18px}
+.logger-heading span,.set-labels{font-size:.78rem;color:var(--muted)}
 .recovery-card>.kicker,.steps-card>.kicker{color:#c4b7ff}
 .readiness{--score:#afb6c5;display:flex;gap:15px;align-items:center;margin:16px 0 10px;padding:10px 14px;border-radius:13px;background:#121519;border:1px solid var(--line)}
 .readiness[data-tone=high]{--score:#d3fb76}.readiness[data-tone=moderate]{--score:#ffd479}.readiness[data-tone=low]{--score:#ff9caa}
@@ -49,7 +52,8 @@ details.lift:first-of-type{margin-top:14px}
 label{display:grid;gap:6px;font-size:.84rem}
 input,select,button{font:inherit;font-size:16px;min-height:42px;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:#111418;color:#f4f5f7;min-width:0;max-width:100%}
 button{background:var(--lime);color:#18220d;font-weight:750;cursor:pointer;border-color:transparent}
-button:hover{filter:brightness(1.12)}
+button:enabled:hover{filter:brightness(1.12)}
+button:disabled{opacity:.55;cursor:default}
 button.secondary{background:#282d34;color:#f4f5f7}
 :focus-visible{outline:2px solid #c4b7ff;outline-offset:3px}
 .actions,.inline{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -58,5 +62,5 @@ button.secondary{background:#282d34;color:#f4f5f7}
 .weight-card svg{width:100%;display:block;margin-top:12px;border-radius:10px;background:repeating-linear-gradient(to top,#30343b 0 1px,transparent 1px 25%),#14171b}
 .axis{font-size:.75rem;margin-top:4px}
 .notice{background:#2a3921;border-radius:10px;margin-bottom:14px;padding:8px 12px}
-@media(max-width:730px){.grid{grid-template-columns:minmax(0,1fr);gap:12px}.hero{margin-bottom:12px}.card{border-radius:15px}}
+@media(max-width:730px){main{padding-bottom:calc(20px + env(safe-area-inset-bottom))}.grid{grid-template-columns:minmax(0,1fr);gap:12px}.hero{margin-bottom:12px}.card{border-radius:15px}.lift summary{min-height:48px;align-items:center}.lift summary span{max-width:45%;flex-shrink:1}.set input,.actions button{min-height:44px}}
 @media(prefers-reduced-motion:no-preference){button{transition:filter .15s ease}}
