@@ -38,6 +38,7 @@ export default function Dashboard() {
   const [loaded,setLoaded] = useState(false);
   const [message,setMessage] = useState("");
   const [configured,setConfigured] = useState(false);
+  const [setupAvailable,setSetupAvailable] = useState(false);
   async function refresh() {
     try {
       const res=await fetch("/api/fitness",{cache:"no-store"});
@@ -47,7 +48,9 @@ export default function Dashboard() {
   }
   useEffect(()=>{
     void refresh();
-    fetch("/api/whoop/status").then(r=>r.json() as Promise<{configured?:boolean}>).then(d=>setConfigured(Boolean(d.configured))).catch(()=>{});
+    fetch("/api/whoop/status").then(r=>r.json() as Promise<{configured?:boolean;setupAvailable?:boolean}>).then(d=>{
+      setConfigured(Boolean(d.configured));setSetupAvailable(Boolean(d.setupAvailable));
+    }).catch(()=>{});
     const status=new URLSearchParams(location.search).get("whoop");
     if (status) setMessage(status==="connected"?"WHOOP connected.": "WHOOP connection or initial sync failed. Try connecting again.");
     const interval=setInterval(()=>{
@@ -105,8 +108,20 @@ export default function Dashboard() {
         <p className="muted">Dashboard guidance based on available data. WHOOP’s official Strain Target is in the WHOOP app.</p>
         <details><summary>WHOOP connection & import</summary>
           <p className="muted">{conn?.connected ? "Last synced "+new Date(conn.last).toLocaleString() : configured ? "Ready to authorize." : "Developer credentials needed for live sync."}</p>
+          {setupAvailable && !configured && <form className="inline" autoComplete="off" onSubmit={async e=>{
+            e.preventDefault();
+            const form=e.currentTarget;
+            const f=new FormData(form);
+            if(await send("/api/whoop/setup",{client:f.get("client"),secret:f.get("secret")})){
+              form.reset();setConfigured(true);setMessage("WHOOP credentials saved. Select Connect WHOOP to authorize.");
+            }
+          }}>
+            <input aria-label="WHOOP Client ID" name="client" placeholder="Client ID" required maxLength={36}/>
+            <input aria-label="WHOOP Client Secret" name="secret" type="password" autoComplete="new-password" placeholder="Client Secret" required maxLength={256}/>
+            <button>Save WHOOP credentials</button>
+          </form>}
           {configured && !conn?.connected && <a href="/api/whoop/connect">Connect WHOOP</a>}
-          {conn?.connected && <div className="actions"><button onClick={()=>send("/api/whoop/refresh",{})}>Refresh WHOOP</button><button className="secondary" onClick={()=>send("/api/whoop/disconnect",{})}>Disconnect</button></div>}
+          {configured && <div className="actions">{conn?.connected && <button onClick={()=>send("/api/whoop/refresh",{})}>Refresh WHOOP</button>}<button className="secondary" onClick={async()=>{if(await send("/api/whoop/disconnect",{}))setConfigured(false);}}>Clear WHOOP connection</button></div>}
           <label>Import physiological_cycles.csv<input type="file" accept=".csv" onChange={async e=>{
             const file=e.target.files?.[0];e.target.value="";
             if(!file)return;

@@ -8,18 +8,33 @@ import { pacificDate } from "./program";
 const base = "https://api.prod.whoop.com";
 export const oauthBase = base + "/oauth/oauth2";
 export const scope = "offline read:cycles read:recovery read:sleep read:workout";
-export function config() {
+export async function config(owner: string) {
+  const saved = await get(owner,"token","configuration");
+  if (saved) return await unseal(saved) as {client:string;secret:string};
   return {client:env.WHOOP_CLIENT_ID, secret:env.WHOOP_CLIENT_SECRET};
 }
 type Token = {access_token:string;refresh_token:string;expires_at:number};
 async function crypt() {
-  const secret = config().secret;
+  const secret = env.WHOOP_ENCRYPTION_KEY ?? env.WHOOP_CLIENT_SECRET;
   if (!secret) throw new Error("WHOOP configuration missing.");
   const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
   return crypto.subtle.importKey("raw",hash,"AES-GCM",false,["encrypt","decrypt"]);
 }
+async function seal(data: unknown) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = await crypto.subtle.encrypt({name:"AES-GCM",iv},await crypt(),new TextEncoder().encode(JSON.stringify(data)));
+  return {iv:[...iv],sealed:btoa(String.fromCharCode(...new Uint8Array(sealed)))};
+}
+async function unseal(data: {iv:number[];sealed:string}) {
+  const bytes = Uint8Array.from(atob(data.sealed),c=>c.charCodeAt(0));
+  const decoded = await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(data.iv)},await crypt(),bytes);
+  return JSON.parse(new TextDecoder().decode(decoded));
+}
+export async function configure(owner: string, client: string, secret: string) {
+  await put(owner,"token","configuration",await seal({client,secret}));
+}
 export async function token(owner: string, params: Record<string,string>) {
-  const {client,secret} = config();
+  const {client,secret} = await config(owner);
   if (!client || !secret) throw new Error("WHOOP configuration missing.");
   const res = await fetch(oauthBase+"/token",{method:"POST",body:new URLSearchParams({...params,client_id:client,client_secret:secret})});
   if (!res.ok) throw new Error("WHOOP token request failed ("+res.status+").");
@@ -27,17 +42,13 @@ export async function token(owner: string, params: Record<string,string>) {
   const refresh = result.refresh_token ?? params.refresh_token;
   if (!result.access_token || !refresh) throw new Error("WHOOP did not return offline access.");
   const data: Token = {access_token:result.access_token,refresh_token:refresh,expires_at:Date.now()+result.expires_in*1000};
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const sealed = await crypto.subtle.encrypt({name:"AES-GCM",iv},await crypt(),new TextEncoder().encode(JSON.stringify(data)));
-  await put(owner,"token","whoop",{iv:[...iv],sealed:btoa(String.fromCharCode(...new Uint8Array(sealed)))});
+  await put(owner,"token","whoop",await seal(data));
   return data;
 }
 async function stored(owner: string): Promise<Token | null> {
   const data = await get(owner,"token","whoop");
   if (!data) return null;
-  const bytes = Uint8Array.from(atob(data.sealed),c=>c.charCodeAt(0));
-  const decoded = await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(data.iv)},await crypt(),bytes);
-  return JSON.parse(new TextDecoder().decode(decoded));
+  return unseal(data);
 }
 async function collection(path: string, access: string) {
   const entries = [];

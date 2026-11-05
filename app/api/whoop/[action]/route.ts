@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { getChatGPTUser } from "../../../chatgpt-auth";
-import { config, connectedOwners, disconnect, oauthBase, scope, sync, token } from "../../../../lib/whoop";
+import { config, configure, connectedOwners, disconnect, oauthBase, scope, sync, token } from "../../../../lib/whoop";
 import { env } from "cloudflare:workers";
 export const dynamic = "force-dynamic";
 type Context = {params: Promise<{action:string}>};
@@ -12,8 +12,8 @@ export async function GET(req: Request, context: Context) {
   if (!user) return answer({error:"Sign in to continue."},401);
   const url = new URL(req.url);
   const callback = url.origin+"/api/whoop/callback";
-  const {client,secret} = config();
-  if (action === "status") return answer({configured:Boolean(client&&secret)});
+  const {client,secret} = await config(user.userId);
+  if (action === "status") return answer({configured:Boolean(client&&secret),setupAvailable:Boolean(env.WHOOP_ENCRYPTION_KEY)});
   if (!client || !secret) return answer({error:"Add WHOOP developer credentials to the site settings first."},503);
   const jar = await cookies();
   if (action === "connect") {
@@ -44,7 +44,16 @@ export async function POST(req: Request, context: Context) {
       for (const owner of await connectedOwners()) await sync(owner);
     } else {
       if (!user || req.headers.get("origin") !== url.origin) return answer({error:"Unauthorized."},401);
-      if (action === "refresh") await sync(user.userId);
+      if (action === "setup") {
+        if (!env.WHOOP_ENCRYPTION_KEY) return answer({error:"Secure setup is unavailable."},503);
+        const data = await req.json().catch(() => null) as {client?:unknown;secret?:unknown} | null;
+        const client = typeof data?.client === "string" ? data.client.trim() : "";
+        const secret = typeof data?.secret === "string" ? data.secret.trim() : "";
+        if (!/^[a-f0-9-]{36}$/i.test(client) || !/^[A-Za-z0-9_-]{24,256}$/.test(secret)) return answer({error:"Check the WHOOP Client ID and Client Secret."},400);
+        if ((await config(user.userId)).client) return answer({error:"Disconnect the existing WHOOP setup before replacing it."},409);
+        await configure(user.userId,client,secret);
+      }
+      else if (action === "refresh") await sync(user.userId);
       else if (action === "disconnect") await disconnect(user.userId);
       else return answer({error:"Unknown action."},404);
     }
