@@ -1,6 +1,18 @@
-# vinext-starter
+# Fit Dashboard
 
-A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
+Fit Dashboard helps me decide what to train today and what weight to put on the bar. It shows the scheduled workout, previous performance and recent recovery in one place.
+
+## A training day
+
+1. Pick a date and review the exercises for that workout.
+2. Record the weight and reps for each set. You can also estimate how many more reps you could have done.
+3. Check sleep, recovery, steps and the body weight trend alongside the training log.
+
+The workout log works separately from the WHOOP connection. Live WHOOP readings require a configured account. The source here describes the app. Your own training data and account credentials belong in private storage.
+
+## Where to start
+
+[Dashboard](app/dashboard.tsx) contains the training screen and logging controls. [Program](lib/program.ts) defines the workout schedule. The sections below cover the underlying vinext starter and its hosting tools.
 
 ## Prerequisites
 
